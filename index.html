@@ -988,7 +988,7 @@ function makeKiosk() { // token machine
    3x4 keypad (dot on 5), amber HELP button, volume +/-, Disha pocket + return slot, status strip.
    Fusion axes (X width, Y depth with the user at -Y, Z up, mm) -> here x, y = Z, z = -Y (m).
    --------------------------------------------------------------------------------------------- */
-const SAHAAY = { A: THREE.MathUtils.degToRad(25), BEND: 840, TOP: 1400, screen: null, ui: null, state: 0 };
+const SAHAAY = { A: THREE.MathUtils.degToRad(25), BEND: 840, TOP: 1400, screen: null, ui: null, kiosks: [] };
 const SK_MAT = (() => { const m = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .55, metalness: 0, ...o });
   return { housing: m(0xe2e1db, { roughness: .45 }), steel: m(0x585c62, { metalness: .6, roughness: .4 }), black: m(0x1c1c1e, { roughness: .4 }),
     glass: m(0x3e5474, { roughness: .1, metalness: .2 }), silver: m(0xb2b4b8, { metalness: .5, roughness: .35 }), key: m(0xececea, { roughness: .5 }),
@@ -1027,7 +1027,7 @@ function makeSahaayKiosk() {
   scyl(172, sKey, -.5, .8, 3.5, SK_MAT.slot);
   // 1 tilted 19" portrait touchscreen: bezel, glass, live screen
   sbox(0, sScr, 3, 360, 430, 10, SK_MAT.black); sbox(0, sScr, 8.5, 300, 395, 1, SK_MAT.glass);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.3, .395), new THREE.MeshBasicMaterial({ map: SAHAAY.tex || (SAHAAY.tex = sahaayScreenTexture()), toneMapped: false }));
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(.3, .395), new THREE.MeshBasicMaterial({ map: (g.userData.K = { state: 0, collected: false }, sahaayScreenTexture(g.userData.K)), toneMapped: false }));
   scr.matrixAutoUpdate = false; scr.matrix.copy(slopeM(sp(0, sScr, 9.15))); g.add(scr); g.userData.screen = scr;
   // 2 proximity sensor + camera above the screen
   sbox(0, sSen, 1.5, 120, 7, 5, SK_MAT.black); scyl(0, sSen, 4, 5, 2.5, SK_MAT.glass);
@@ -1062,12 +1062,12 @@ function makeSahaayKiosk() {
   return g;
 }
 /* the kiosk's live screen: big type, high contrast, English + Hindi; E / trigger moves through the journey */
-function sahaayScreenTexture() {
-  const cv = document.createElement('canvas'); cv.width = 600; cv.height = 790; SAHAAY.cv = cv;
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; SAHAAY.tex = t; drawSahaay(); return t;
+function sahaayScreenTexture(K) {
+  const cv = document.createElement('canvas'); cv.width = 600; cv.height = 790; K.cv = cv;
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; K.tex = t; drawSahaay(K); return t;
 }
-function drawSahaay() {
-  const x = SAHAAY.cv.getContext('2d'), W = 600, Hh = 790, st = SAHAAY.state, F = '"Noto Sans Devanagari", "Segoe UI", system-ui, sans-serif';
+function drawSahaay(K = SAHAAY.kiosks[0].K) {
+  const x = K.cv.getContext('2d'), W = 600, Hh = 790, st = K.state, F = '"Noto Sans Devanagari", "Segoe UI", system-ui, sans-serif';
   const txt = (s, X, Y, sz, col, al = 'left', wt = 'bold') => { x.font = `${wt} ${sz}px ${F}`; x.fillStyle = col; x.textAlign = al; x.textBaseline = 'middle'; x.fillText(s, X, Y); };
   const btn = (Y, h, col, en, hi, icon) => { x.fillStyle = col; x.beginPath(); x.roundRect(36, Y, W - 72, h, 22); x.fill();
     x.fillStyle = 'rgba(255,255,255,.22)'; x.beginPath(); x.arc(96, Y + h / 2, 34, 0, 7); x.fill(); txt(icon, 96, Y + h / 2 + 2, 38, '#fff', 'center');
@@ -1106,9 +1106,9 @@ function drawSahaay() {
   }
   x.fillStyle = '#efe4cc'; x.fillRect(0, Hh - 74, W, 74); x.fillStyle = '#eaa23a'; x.beginPath(); x.arc(56, Hh - 37, 20, 0, 7); x.fill();
   txt('Need help? Press the orange HELP button', 88, Hh - 50, 22, '#4a3412', 'left', '600'); txt('मदद चाहिए? नारंगी HELP बटन दबाएँ', 88, Hh - 22, 22, '#4a3412', 'left', '600');
-  if (SAHAAY.dishaCollected) { x.fillStyle = 'rgba(30,142,75,.96)'; x.beginPath(); x.roundRect(36, 300, W - 72, 170, 24); x.fill();
+  if (K.collected) { x.fillStyle = 'rgba(30,142,75,.96)'; x.beginPath(); x.roundRect(36, 300, W - 72, 170, 24); x.fill();
     txt('✓ DISHA collected', W / 2, 360, 40, '#fff', 'center'); txt('दिशा ले लिया · Have a smooth visit', W / 2, 418, 26, 'rgba(255,255,255,.92)', 'center', '600'); }
-  SAHAAY.tex.needsUpdate = true;
+  K.tex.needsUpdate = true;
 }
 /* Using the kiosk on desktop / touch opens the real SAHAAY app full-size over the scene (VR keeps the 3D screen) */
 function sahaayOverlay() {
@@ -1153,28 +1153,28 @@ function kioskHotspot() {
   dot.addEventListener('pointerup', e => { e.stopPropagation(); openSahaayUI(); });
   return (SAHAAY.hot = { root, dot });
 }
-function kioskVisible() {   // in front of the camera, within reach of sight, screen facing us and no wall in between
-  const scr = SAHAAY.screen; if (!scr) return null;
+function kioskVisible(scr = SAHAAY.screen) {   // in front of the camera, within reach of sight, screen facing us and no wall in between
+  if (!scr) return null;
   _kp.copy(KIOSK_DOT_LOCAL); scr.localToWorld(_kp); camera.getWorldPosition(_kc);
   const d = _kc.distanceTo(_kp); if (d > 8) return null;
   _kn.set(0, 0, 1).transformDirection(scr.matrixWorld); if (_kn.dot(_kc.clone().sub(_kp)) <= 0) return null;
   const steps = Math.floor(Math.max(0, d - .75) / .3);
   for (let i = 1; i <= steps; i++) { const f = i * .3 / d, x = _kc.x + (_kp.x - _kc.x) * f, z = _kc.z + (_kp.z - _kc.z) * f; if (!footprintWalkable(x, z, .02)) return null; }   // walls block the view; furniture below eye level does not
   const v = _kp.clone().project(camera); if (v.z > 1 || Math.abs(v.x) > 1.02 || Math.abs(v.y) > 1.02) return null;
-  return v;
+  v.d = d; return v;
 }
 function updateKioskHotspot() {
   const H = kioskHotspot(); if (!started || SAHAAY.uiOpen || renderer.xr.isPresenting) { H.root.style.display = 'none'; return; }
-  const v = kioskVisible(); if (!v) { H.root.style.display = 'none'; return; }
+  let v = null; for (const q of SAHAAY.kiosks) { const t = kioskVisible(q.scr); if (t && (!v || t.d < v.d)) v = t; }   // the nearest kiosk in view gets the dot
+  if (!v) { H.root.style.display = 'none'; return; }
   H.root.style.display = 'block';
   H.root.style.transform = `translate(${((v.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - v.y) / 2 * innerHeight).toFixed(1)}px)`;
   const looking = Math.abs(v.x) < .45 && Math.abs(v.y) < .6 || (hovered && hovered.userData.ia && hovered.userData.ia.type === 'kiosk');
   H.root.classList.toggle('look', !!looking);
 }
 function pointerHitsKiosk(e) {   // a click (not pointer-locked) straight on the kiosk screen
-  if (!SAHAAY.screen || !kioskVisible()) return false;
   _kNdc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); _kRay.setFromCamera(_kNdc, camera);
-  return _kRay.intersectObject(SAHAAY.screen, false).length > 0;
+  return SAHAAY.kiosks.some(q => kioskVisible(q.scr) && _kRay.intersectObject(q.scr, false).length > 0);
 }
 window.__sahaayApp = app => {   // the kiosk app reports its state after each screen
   DISHA.app = app; const tip = SAHAAY.ov && SAHAAY.ov.querySelector('.tip'); if (!tip) return;
@@ -1195,7 +1195,7 @@ function closeSahaayUI() {
   for (const k in keys) keys[k] = false; try { window.focus(); } catch (_) {}
   toast('Click to look around again');
 }
-function sahaayNext() { SAHAAY.state = (SAHAAY.state + 1) % 4; drawSahaay(); const k = ['Home screen', 'Registration: mobile number on the keypad', 'Token issued: OPD 047', 'Way-finding to the counter']; toast('SAHAAY: ' + k[SAHAAY.state]); }
+function sahaayNext(K = SAHAAY.kiosks[0].K) { K.state = (K.state + 1) % 4; drawSahaay(K); const k = ['Home screen', 'Registration: mobile number on the keypad', 'Token issued: OPD 047', 'Way-finding to the counter']; toast('SAHAAY: ' + k[K.state]); }
 /* =====================================================================================================
    DISHA: handheld navigation device given by the SAHAAY kiosk after registration.
    Guides the patient to the department, holds the token, alerts at their turn, returned at the end.
@@ -1300,6 +1300,7 @@ function drawDisha() {
     para(dT('nextStep', { d: dT(nx.key) }), 214, 40, '#fff'); para(dT('nextWhy'), 280, 28, '#dfe7f3', 600); btn(0, 1, dT('goNow'), '#1E8E4B'); }
   if (D.volT > 0) { x.fillStyle = 'rgba(0,0,0,.78)'; x.beginPath(); x.roundRect(40, H / 2 - 50, W - 80, 100, 18); x.fill(); txt(dT('vol') + ' 🔊', W / 2, H / 2 - 18, 26, '#fff');
     for (let i = 0; i < 5; i++) { x.fillStyle = i < Math.round(D.vol * 5) ? '#7ee29c' : '#3d4a5e'; x.fillRect(W / 2 - 100 + i * 42, H / 2 + 14, 34, 18); } }
+  if (D.flashT > 0 && Math.sin(D.flashT * 25) > 0) { x.strokeStyle = '#7ee29c'; x.lineWidth = 10; x.strokeRect(5, 5, W - 10, H - 10); }
   D.dev.userData.tex.needsUpdate = true;
 }
 
@@ -1314,12 +1315,7 @@ function dishaTone(freqs, dur = .35, type = 'sine', vol = .22) {
   freqs.forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; const t = t0 + i * dur * .7;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * DISHA.vol, t + .02); g.gain.exponentialRampToValueAtTime(.0005, t + dur); o.connect(g).connect(DISHA.gain); o.start(t); o.stop(t + dur + .05); });
 }
-function dishaSpeak(text, keep = true) {
-  if (keep) DISHA.say = text; if (!text) return;
-  try { const ss = speechSynthesis; ss.cancel(); const u = new SpeechSynthesisUtterance(text), code = { en: 'en-IN', hi: 'hi-IN', mr: 'mr-IN' }[DISHA.lang];
-    const vs = ss.getVoices(); const v = vs.find(v => v.lang === code) || vs.find(v => v.lang.startsWith(DISHA.lang)) || (DISHA.lang === 'mr' && vs.find(v => v.lang.startsWith('hi'))) || vs.find(v => v.lang.startsWith('en-IN'));
-    if (v) u.voice = v; u.lang = v ? v.lang : code; u.rate = .9; u.volume = Math.min(1, DISHA.vol * 1.1); ss.speak(u); } catch (_) {}
-}
+function dishaSpeak(text, keep = true) { if (keep) DISHA.say = text; }   // DISHA has no voice: text on screen, chimes and vibration only
 function dishaBuzz(ms = 160, k = .7) {
   const c = DISHA.hand, src = c && c.userData.src; try { src && src.gamepad && src.gamepad.hapticActuators && src.gamepad.hapticActuators[0] && src.gamepad.hapticActuators[0].pulse(k, ms); } catch (_) {}
   try { navigator.vibrate && navigator.vibrate(ms); } catch (_) {}
@@ -1351,7 +1347,7 @@ function dishaButton(i) {   // on-screen buttons (max two per screen)
 function dishaHome(long) {
   const D = DISHA; if (D.state !== 'held') return;
   if (long) { D.ov = 'help'; dishaTone([440, 554, 659], .25); dishaBuzz(300); dishaSpeak(`${dT('help')} ${dT('stay')}`, false); toast('DISHA: help requested · staff notified (demo)'); }
-  else { dishaTone([784], .08, 'sine', .1); dishaSpeak(D.ov === 'wrong' ? `${dT('wrong')} ${dT('turnAround')}` : D.say, false); }
+  else { dishaTone([784, 988], .1, 'sine', .12); D.flashT = .5; }   // home tap: chime + the screen blinks to draw the eye back to the instruction
   drawDisha();
 }
 function dishaVolume(d) { const D = DISHA; D.vol = THREE.MathUtils.clamp(Math.round((D.vol + d * .2) * 5) / 5, 0, 1); D.volT = 1.4; dishaTone([660], .12, 'sine', .25); drawDisha(); }
@@ -1384,19 +1380,27 @@ function dishaHandPose(outP, outQ) {
   outP.set(THREE.MathUtils.lerp(.12, .0, r), THREE.MathUtils.lerp(-.15, -.035, r), THREE.MathUtils.lerp(-.36, -.25, r)).applyMatrix4(camera.matrixWorld);
   camera.getWorldQuaternion(outQ).multiply(_dq2.setFromEuler(new THREE.Euler(THREE.MathUtils.lerp(-.28, -.05, r), THREE.MathUtils.lerp(-.22, 0, r), 0)));
 }
-function dishaSetup(anchor, slotOut, slotIn, slotQ, ledP) {
-  const D = DISHA; D.dev = makeDishaDevice(); scene.add(D.dev);
-  anchor.updateMatrixWorld(true); D.pocketP = anchor.getWorldPosition(new THREE.Vector3()); D.pocketQ = anchor.getWorldQuaternion(new THREE.Quaternion());
-  D.slotOut = slotOut; D.slotIn = slotIn; D.slotQ = slotQ; D.dev.position.copy(D.pocketP); D.dev.quaternion.copy(D.pocketQ);
+function dishaSetup(anchor, slotOut, slotIn, slotQ, ledP, K) {   // called once per kiosk
+  const D = DISHA; D.docks = D.docks || [];
+  if (!D.dev) { D.dev = makeDishaDevice(); D.dev.visible = false; scene.add(D.dev); }
+  anchor.updateMatrixWorld(true);
+  const dock = { K, pocketP: anchor.getWorldPosition(new THREE.Vector3()), pocketQ: anchor.getWorldQuaternion(new THREE.Quaternion()), slotOut, slotIn, slotQ, full: true };
+  // the device waiting in this kiosk's pocket (dark screen) until someone takes it
+  dock.dummy = makeDishaDevice(); dock.dummy.userData.screen.material = new THREE.MeshBasicMaterial({ color: 0x030405 }); dock.dummy.position.copy(dock.pocketP); dock.dummy.quaternion.copy(dock.pocketQ); scene.add(dock.dummy);
   const led = new THREE.Mesh(new THREE.BoxGeometry(.13, .004, .005), new THREE.MeshBasicMaterial({ color: 0x2bff6a, toneMapped: false }));
-  led.position.copy(ledP); led.quaternion.copy(SAHAAY.kiosk.quaternion); scene.add(led); D.led = led;
+  led.position.copy(ledP); led.rotation.set(0, Math.atan2(slotOut.x - slotIn.x, slotOut.z - slotIn.z), 0);   // across the top of the pocket
+  scene.add(led); dock.led = led; D.docks.push(dock);
+  if (!D.dock) D.dock = dock;
   drawDisha();
 }
+const dishaNearestDock = (x, z) => { let best = null, bd = 1e9; for (const d of DISHA.docks || []) { const e = Math.hypot(x - d.pocketP.x, z - d.pocketP.z); if (e < bd) { bd = e; best = d; } } return [best, bd]; };
 function dishaKPPlus(ctrlr) {   // KP+: take DISHA from the kiosk's green pocket
   const D = DISHA; if (!D.dev || SAHAAY.uiOpen) return;
   if (D.state !== 'pocket') { if (D.state === 'held') dishaBuzz(40, .2); return; }  // already in the hand: nothing happens
-  const me = renderer.xr.isPresenting ? camera.getWorldPosition(_dv) : _dv.set(rig.position.x, 0, rig.position.z);
-  if (Math.hypot(me.x - D.pocketP.x, me.z - D.pocketP.z) > 2.6) { toast('Walk up to the SAHAAY kiosk to take your DISHA (green pocket)'); return; }
+  const me = renderer.xr.isPresenting ? camera.getWorldPosition(_dv) : _dv.set(rig.position.x, 0, rig.position.z), [dock, dd] = dishaNearestDock(me.x, me.z);
+  if (!dock || dd > 2.6) { toast('Walk up to a SAHAAY kiosk to take your DISHA (green pocket)'); return; }
+  if (!dock.full) { toast('This kiosk pocket is empty · use the next kiosk'); return; }
+  D.dock = dock; dock.full = false; dock.dummy.visible = false; D.dev.visible = true; D.dev.position.copy(dock.pocketP); D.dev.quaternion.copy(dock.pocketQ);
   D.hand = ctrlr || ctrl.find(c => c.userData.hand === 'left' && c.userData.src) || ctrl.find(c => c.userData.src) || null;
   // who is it for: name, language and token from the kiosk registration (demo values if the kiosk was skipped)
   D.lang = 'en'; D.name = null; D.token = 'A-24';
@@ -1405,18 +1409,20 @@ function dishaKPPlus(ctrlr) {   // KP+: take DISHA from the kiosk's green pocket
   if (D.name && /^[A-Z]+$/.test(D.name)) D.name = D.name[0] + D.name.slice(1).toLowerCase();
   D.name = D.name || dT('name'); D.stop = 0; D.bat = 100; D.state = 'lifting'; D.t = 0; D.fromP = D.dev.position.clone(); D.fromQ = D.dev.quaternion.clone();
 }
-function dishaReturn() {
-  const D = DISHA; D.state = 'returning'; D.t = 0; D.fromP = D.dev.position.clone(); D.fromQ = D.dev.quaternion.clone(); D.dev.userData.lanyard.visible = false;
+function dishaReturn(dock) {
+  const D = DISHA; D.ret = dock; D.state = 'returning'; D.t = 0; D.fromP = D.dev.position.clone(); D.fromQ = D.dev.quaternion.clone(); D.dev.userData.lanyard.visible = false;
   setDestination(null); D.ov = null; dishaTone([659, 784, 1047], .3); dishaBuzz(120, .5); dishaSpeak(dT('thanks')); drawDisha();
 }
-function dishaResetKiosk() {
-  const D = DISHA; D.state = 'pocket'; D.stage = null; D.dev.visible = true; D.dev.position.copy(D.pocketP); D.dev.quaternion.copy(D.pocketQ); D.dev.userData.lanyard.visible = false;
-  SAHAAY.dishaCollected = false; SAHAAY.state = 0; drawSahaay(); try { D.app && D.app.resetAll(true); } catch (_) {} drawDisha(); toast('SAHAAY kiosk ready for the next patient');
+function dishaResetKiosk() {   // the device is charged and back in a pocket; both kiosks involved are ready for the next patient
+  const D = DISHA; D.state = 'pocket'; D.stage = null; D.dev.visible = false; D.dev.userData.lanyard.visible = false;
+  D.dock.full = true; D.dock.dummy.visible = true;
+  for (const k of new Set([D.dock.K, D.ret && D.ret.K])) if (k) { k.collected = false; k.state = 0; drawSahaay(k); }
+  try { D.app && D.app.resetAll(true); } catch (_) {} drawDisha(); toast('SAHAAY kiosk ready for the next patient');
 }
 function updateDisha(dt) {
   const D = DISHA; if (!D.dev) return; D.t += dt; D.stageT += dt;
   // the pocket light blinks while a device is waiting to be taken
-  D.led.material.color.setHex(D.state === 'pocket' && Math.sin(D.t * 5) > 0 ? 0x2bff6a : 0x0d2414);
+  for (const k of D.docks || []) k.led.material.color.setHex(k.full && Math.sin(D.t * 5) > 0 ? 0x2bff6a : 0x0d2414);
   if (Audio.ctx) { camera.updateMatrixWorld(true); const L = Audio.ctx.listener, cp = camera.getWorldPosition(_dv2), f = _dv.set(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(_dq));
     if (L.positionX) { L.positionX.value = cp.x; L.positionY.value = cp.y; L.positionZ.value = cp.z; L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z; L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0; }
     if (D.pan && D.pan.positionX) { D.pan.positionX.value = D.dev.position.x; D.pan.positionY.value = D.dev.position.y; D.pan.positionZ.value = D.dev.position.z; } }
@@ -1425,14 +1431,15 @@ function updateDisha(dt) {
     const k = Math.min(1, D.t / .6), e = k * k * (3 - 2 * k); dishaHandPose(_dv, _dq);
     D.dev.position.lerpVectors(D.fromP, _dv, e).y += Math.sin(Math.PI * k) * .06; D.dev.quaternion.slerpQuaternions(D.fromQ, _dq, e);
     if (k > .35) D.dev.userData.lanyard.visible = true; if (Math.floor(D.t * 10) !== Math.floor((D.t - dt) * 10)) drawDisha();
-    if (k >= 1) { D.state = 'held'; D.t = 0; dishaBuzz(180, .8); dishaTone([784, 1175], .32); SAHAAY.dishaCollected = true; drawSahaay(); dishaStage('pickup'); toast('DISHA is in your hand · 1/2 screen buttons · G home · [ ] volume · Q raise'); }
+    if (k >= 1) { D.state = 'held'; D.t = 0; dishaBuzz(180, .8); dishaTone([784, 1175], .32); D.dock.K.collected = true; drawSahaay(D.dock.K); dishaStage('pickup'); toast('DISHA is in your hand · 1/2 screen buttons · G home · [ ] volume · Q raise'); }
     return;
   }
   if (D.state === 'returning') {   // released from the hand, lines up with the blue slot showing "Thank you", slides in, goes dark
     const t = D.t;
-    if (t < .5) { const k = t / .5, e = k * k * (3 - 2 * k); D.dev.position.lerpVectors(D.fromP, D.slotOut, e); D.dev.quaternion.slerpQuaternions(D.fromQ, D.slotQ, e); }
-    else if (t < 2.2) { D.dev.position.copy(D.slotOut); D.dev.quaternion.copy(D.slotQ); }
-    else if (t < 2.8) { const k = (t - 2.2) / .6; D.dev.position.lerpVectors(D.slotOut, D.slotIn, k * k); }
+    const R = D.ret;
+    if (t < .5) { const k = t / .5, e = k * k * (3 - 2 * k); D.dev.position.lerpVectors(D.fromP, R.slotOut, e); D.dev.quaternion.slerpQuaternions(D.fromQ, R.slotQ, e); }
+    else if (t < 2.2) { D.dev.position.copy(R.slotOut); D.dev.quaternion.copy(R.slotQ); }
+    else if (t < 2.8) { const k = (t - 2.2) / .6; D.dev.position.lerpVectors(R.slotOut, R.slotIn, k * k); }
     else { D.dev.visible = false; D.state = 'dark'; drawDisha(); setTimeout(dishaResetKiosk, 3500); }
     return;
   }
@@ -1442,6 +1449,7 @@ function updateDisha(dt) {
   if (D.shake > 0) { D.shake -= dt; D.dev.position.x += Math.sin(D.t * 90) * .0018; D.dev.position.y += Math.cos(D.t * 77) * .0012; }
   D.bat = Math.max(1, D.bat - dt * .06); if (D.bat < 15 && !D.lowWarned) { D.lowWarned = true; D.ov = 'lowbat'; dishaTone([440, 330], .3, 'triangle'); dishaSpeak(`${dT('lowBat')}. ${dT('retCounter')}`, false); }
   if (D.volT > 0) { D.volT -= dt; if (D.volT <= 0) drawDisha(); }
+  if (D.flashT > 0) { D.flashT -= dt; drawDisha(); }
   if (keys.KeyG) { D.gT = (D.gT || 0) + dt; if (D.gT > .8 && !D.gFired) { D.gFired = true; dishaHome(true); } }
   const pos = headXZ(), face = facingAngle();
   if (D.stage === 'pickup' && D.stageT > 9) dishaStage('nav');
@@ -1456,17 +1464,17 @@ function updateDisha(dt) {
       if (I.text !== D.lastIns && !D.ov) { D.lastIns = I.text; if (D.stageT > .8) { dishaTone([880], .1, 'sine', .12); if (I.turnSoon) dishaBuzz(90, .5); } dishaSpeak(I.text); }
     }
     if (D.stage === 'nav' && nav.arrived) dishaStage('arrived');
-    if (D.stage === 'return') { const dk = Math.hypot(pos.x - D.slotOut.x, pos.z - D.slotOut.z); if (D.ins) D.ins.dist = Math.min(D.ins.dist, dk); }
+    if (D.stage === 'return') { const [rd] = dishaNearestDock(pos.x, pos.z), dk = Math.hypot(pos.x - rd.slotOut.x, pos.z - rd.slotOut.z); if (D.ins) D.ins.dist = Math.min(D.ins.dist, dk); }
   }
   if (D.stage === 'arrived' && D.stageT > 8) dishaStage('waiting');
   if (D.stage === 'waiting') { D.peopleT += dt; if (D.peopleT > 7) { D.peopleT = 0; D.people--; dishaTone([587], .12, 'sine', .08); if (D.people <= 0) dishaStage('turn'); else dishaSpeak(D.people === 1 ? dT('beforeOne') : dT('before', { n: D.people })); } }
   if (D.stage === 'turn') { D.alertT += dt; if (D.alertT > 1.6) { D.alertT = 0; dishaBuzz(400, 1); dishaTone([1047, 1319, 1047], .2, 'square', .14); } }
   if (D.stage === 'consult' && D.stageT > 14) dishaButton(0);
   // return: bring DISHA to the blue slot (VR: hold it near the slot; desktop: stand at the kiosk and look down at the slot)
-  if (D.slotOut) {
-    const near = renderer.xr.isPresenting ? D.dev.position.distanceTo(D.slotOut) < .28
-      : Math.hypot(rig.position.x - D.slotOut.x, rig.position.z - D.slotOut.z) < 1.25 && player.pitch < -.45 && Math.cos(face - Math.atan2(D.slotOut.x - rig.position.x, D.slotOut.z - rig.position.z)) > .7;
-    if (near) dishaReturn();
+  for (const R of D.docks || []) {   // any kiosk's blue slot takes it back
+    const near = renderer.xr.isPresenting ? D.dev.position.distanceTo(R.slotOut) < .28
+      : Math.hypot(rig.position.x - R.slotOut.x, rig.position.z - R.slotOut.z) < 1.25 && player.pitch < -.45 && Math.cos(face - Math.atan2(R.slotOut.x - rig.position.x, R.slotOut.z - rig.position.z)) > .7;
+    if (near) { dishaReturn(R); break; }
   }
   if (Math.floor(D.t * 8) !== Math.floor((D.t - dt) * 8)) drawDisha();   // ~8 fps screen refresh (arrow, flashing, battery)
 }
@@ -1505,6 +1513,17 @@ function dishaMirror() {
   D.mirror.style.display = (D.state === 'held' || D.state === 'returning') && player.third && !renderer.xr.isPresenting ? 'block' : 'none';
 }
 
+/** One SAHAAY kiosk: baked body, live screen (own state), DISHA pocket + return slot */
+function placeSahaay(kx, kz, rot) {
+  const k = makeSahaayKiosk(); k.position.set(kx, 0, kz); k.rotation.y = rot; k.updateMatrixWorld(true);
+  const scr = k.userData.screen, disha = k.userData.disha, K = k.userData.K; scene.attach(scr); scene.attach(disha); scr.matrixAutoUpdate = true;   // keep these live, bake the rest
+  place(k, kx, kz, rot, { collide: true });
+  K.screen = scr; K.kiosk = k; SAHAAY.kiosks.push({ K, scr, k });
+  if (!SAHAAY.screen) { SAHAAY.screen = scr; SAHAAY.disha = disha; SAHAAY.kiosk = k; }
+  registerInteractable(scr, { name: 'SAHAAY kiosk', info: 'Inclusive registration & navigation kiosk for elderly patients.', type: 'kiosk', K });
+  const P = k.userData.dishaPts, w = v => k.localToWorld(v.clone()), sq = k.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 + .25, 0, -Math.PI / 2)));
+  dishaSetup(disha, w(P.slotOut), w(P.slotIn), sq, w(P.led), K);
+}
 /** Registration counter: teal-painted front, granite top, glass window with speaking slots. Patient side +Z. */
 function makeReceptionCounter(L) {
   const g = new THREE.Group();
@@ -1851,13 +1870,7 @@ const ROOM_BUILDERS = {
     makeWall(r.cx - L / 2, Z(r, .95), r.cx + L / 2, Z(r, .95), { h: 2.2 });
     makeSign('OPD Registration', 'ओपीडी पंजीकरण', null, 3.2, .8, r.cx, 2.5, cz - .1, Math.PI, 'blade', true);
     hangRods(r.cx, cz - .1, 0, 3.2, 2.9);
-    { const k = makeSahaayKiosk(), kx = r.x1 + .6, kz = Z(r, .3); k.position.set(kx, 0, kz); k.rotation.y = FACE.E; k.updateMatrixWorld(true);
-      const scr = k.userData.screen, disha = k.userData.disha; scene.attach(scr); scene.attach(disha); scr.matrixAutoUpdate = true;   // keep these live, bake the rest
-      place(k, kx, kz, FACE.E, { collide: true });
-      SAHAAY.screen = scr; SAHAAY.disha = disha; SAHAAY.kiosk = k;
-      registerInteractable(scr, { name: 'SAHAAY kiosk', info: 'Inclusive registration & navigation kiosk for elderly patients.', type: 'kiosk' });
-      { const P = k.userData.dishaPts, w = v => k.localToWorld(v.clone()), sq = k.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2 + .25, 0, -Math.PI / 2)));
-        dishaSetup(disha, w(P.slotOut), w(P.slotIn), sq, w(P.led)); } }
+    for (const dz of [0, -1.05, 1.05]) placeSahaay(r.x1 + .6, Z(r, .3) + dz, FACE.E);   // a bank of three SAHAAY kiosks, identical in look and function
     place(makePlant(1), r.x2 - .5, Z(r, .2), 0, { collide: true });
     interact('clipboard', r.cx - 2.2, 1.05, cz - .3, 'Registration form', 'OPD registration slip (parchi).');
     interact('tablet', r.cx + 1.6, 1.05, cz - .3, 'Token slip', 'Your OPD token number.');
@@ -2712,7 +2725,7 @@ for (let i = 0; i < 2; i++) {
     if (DISHA.state === 'held') { _mtx.identity().extractRotation(c.matrixWorld); _o.setFromMatrixPosition(c.matrixWorld); _d.set(0, 0, -1).applyMatrix4(_mtx); if (dishaPick(_o, _d)) return; }
     const h = c.userData.hovered; if (!h) return; const ia = h.userData.ia;
     if (ia.type === 'pickup') { c.userData.held = h; ia.held = true; setHighlight(h, false); c.attach(h); }
-    else if (ia.type === 'spin') spinChair(h); else if (ia.type === 'kiosk') sahaayNext(); else showPrompt(ia.name, ia.info, true); });
+    else if (ia.type === 'spin') spinChair(h); else if (ia.type === 'kiosk') sahaayNext(ia.K); else showPrompt(ia.name, ia.info, true); });
   c.addEventListener('selectend', () => { const h = c.userData.held; if (h) { c.userData.held = null; returnHome(h); } });
   ctrl.push(c);
 }
